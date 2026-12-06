@@ -36,7 +36,7 @@ jobs:
         if: steps.cache-sonar.outputs.cache-hit != 'true'
         shell: powershell
         run: dotnet tool update dotnet-sonarscanner --tool-path "$env:USERPROFILE\.sonar\cache\scanner"
-      - uses: SonarSource/sonarqube-auth-action@v1.2
+      - uses: SonarSource/sonarqube-auth-action@b372e2c2930aadfcc4f4399446da1e12772709ad # v1.2
         id: auth
       - name: Build and analyze
         shell: powershell
