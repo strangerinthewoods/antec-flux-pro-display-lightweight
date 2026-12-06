@@ -1,5 +1,6 @@
 using FluxProDisplay.DTOs.AppSettings;
 using HidLibrary;
+using System.ServiceProcess;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -9,8 +10,12 @@ namespace FluxProDisplay;
 public class DisplayWorker(
     IConfiguration configuration,
     IHostApplicationLifetime lifetime,
+    IHostLifetime hostLifetime,
     ILogger<DisplayWorker> logger) : BackgroundService
 {
+    // Win32 ERROR_EXCEPTION_IN_SERVICE
+    private const int ErrorExceptionInService = 1064;
+
     private HidDevice? _device;
     private byte[]? _payload;
     private bool? _connected;
@@ -57,6 +62,9 @@ public class DisplayWorker(
         {
             logger.LogCritical(ex, "{Name} stopped because of an unexpected error", AppMetadata.Name);
             Environment.ExitCode = 1;
+            // report a failed stop to the service manager so its restart actions run;
+            // the configuration and driver problems in Fail need a person, so those stop cleanly
+            if (hostLifetime is ServiceBase service) service.ExitCode = ErrorExceptionInService;
             lifetime.StopApplication();
         }
         finally
