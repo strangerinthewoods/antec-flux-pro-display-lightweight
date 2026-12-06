@@ -8,7 +8,7 @@ namespace FluxProDisplay;
 /// the service runs as LocalSystem, so anyone who can replace its files gets full control of the machine.
 /// This checks that only Administrators, SYSTEM and TrustedInstaller can change them.
 /// </summary>
-internal static class InstallLocation
+internal static partial class InstallLocation
 {
     private const string TrustedInstallerSid = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464";
 
@@ -140,8 +140,8 @@ internal static class InstallLocation
         }
     }
 
-    [DllImport("advapi32.dll", SetLastError = true)]
+    [LibraryImport("advapi32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GetTokenInformation(IntPtr token, int informationClass, out int information,
+    private static partial bool GetTokenInformation(IntPtr token, int informationClass, out int information,
         int informationLength, out int returnLength);
 }
