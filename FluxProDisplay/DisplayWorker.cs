@@ -49,7 +49,10 @@ public class DisplayWorker(
                 return;
             }
 
-            logger.LogInformation("{Name} {Version} started", AppMetadata.Name, AppMetadata.Version);
+            if (logger.IsEnabled(LogLevel.Information))
+            {
+                logger.LogInformation("{Name} {Version} started", AppMetadata.Name, AppMetadata.Version);
+            }
 
             using var monitor = new HardwareMonitor();
             await WriteToDisplay(monitor, rootConfig, stoppingToken);
@@ -176,7 +179,7 @@ public class DisplayWorker(
                     try
                     {
                         FillPayload(_payload, cpuTemp, gpuTemp);
-                        _device.Write(_payload);
+                        await _device.WriteAsync(_payload);
                         ReportConnection(true);
                     }
                     catch
@@ -193,7 +196,7 @@ public class DisplayWorker(
                     ReportConnection(false);
                 }
 
-                if (debug)
+                if (debug && logger.IsEnabled(LogLevel.Debug))
                 {
                     logger.LogDebug("CPU Temp: {Cpu}°C, GPU Temp: {Gpu}°C",
                         Math.Round(cpuTemp ?? 0, 1), Math.Round(gpuTemp ?? 0, 1));
