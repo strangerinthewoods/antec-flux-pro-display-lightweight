@@ -27,28 +27,10 @@ public class DisplayWorker(
 
         try
         {
-            RootConfig? rootConfig;
-            try
+            var rootConfig = LoadConfig(out var configProblem);
+            if (rootConfig == null)
             {
-                rootConfig = configuration.Get<RootConfig>();
-            }
-            catch (InvalidOperationException ex)
-            {
-                // a value of the wrong type, e.g. text where a number is expected
-                Fail("appsettings.json has an invalid value. " + ex.Message);
-                return;
-            }
-
-            if (rootConfig?.AppInfo == null || rootConfig.AppSettings == null)
-            {
-                Fail("appsettings.json is missing or malformed. Expected AppInfo and AppSettings sections.");
-                return;
-            }
-
-            var settingsProblem = GetSettingsProblem(rootConfig.AppSettings);
-            if (settingsProblem != null)
-            {
-                Fail("appsettings.json has an invalid value. " + settingsProblem);
+                Fail(configProblem!);
                 return;
             }
 
@@ -100,25 +82,50 @@ public class DisplayWorker(
     }
 
     /// <summary>
-    /// settings the update loop cannot run with. These need a person to fix,
-    /// so they stop the service cleanly instead of failing over and over.
+    /// reads appsettings.json. Returns null and the reason when the update loop cannot run with it.
+    /// These problems need a person to fix, so they stop the service cleanly instead of failing over and over.
     /// </summary>
-    private static string? GetSettingsProblem(AppSettings settings)
+    private RootConfig? LoadConfig(out string? problem)
     {
-        if (settings.PollingInterval <= 0)
-            return "PollingInterval must be a positive number of milliseconds.";
+        const string invalidValue = "appsettings.json has an invalid value. ";
+        problem = null;
+
+        RootConfig? rootConfig;
+        try
+        {
+            rootConfig = configuration.Get<RootConfig>();
+        }
+        catch (InvalidOperationException ex)
+        {
+            // a value of the wrong type, e.g. text where a number is expected
+            problem = invalidValue + ex.Message;
+            return null;
+        }
+
+        if (rootConfig?.AppInfo == null || rootConfig.AppSettings == null)
+        {
+            problem = "appsettings.json is missing or malformed. Expected AppInfo and AppSettings sections.";
+            return null;
+        }
+
+        if (rootConfig.AppSettings.PollingInterval <= 0)
+        {
+            problem = invalidValue + "PollingInterval must be a positive number of milliseconds.";
+            return null;
+        }
 
         try
         {
-            _ = settings.VendorIdInt;
-            _ = settings.ProductIdInt;
+            _ = rootConfig.AppSettings.VendorIdInt;
+            _ = rootConfig.AppSettings.ProductIdInt;
         }
         catch (Exception ex) when (ex is FormatException or OverflowException or ArgumentException)
         {
-            return "VendorId and ProductId must be hexadecimal numbers such as 0x2022.";
+            problem = invalidValue + "VendorId and ProductId must be hexadecimal numbers such as 0x2022.";
+            return null;
         }
 
-        return null;
+        return rootConfig;
     }
 
     private async Task WriteToDisplay(HardwareMonitor monitor, RootConfig rootConfig, CancellationToken stoppingToken)
