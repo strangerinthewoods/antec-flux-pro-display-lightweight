@@ -27,10 +27,28 @@ public class DisplayWorker(
 
         try
         {
-            var rootConfig = configuration.Get<RootConfig>();
+            RootConfig? rootConfig;
+            try
+            {
+                rootConfig = configuration.Get<RootConfig>();
+            }
+            catch (InvalidOperationException ex)
+            {
+                // a value of the wrong type, e.g. text where a number is expected
+                Fail("appsettings.json has an invalid value. " + ex.Message);
+                return;
+            }
+
             if (rootConfig?.AppInfo == null || rootConfig.AppSettings == null)
             {
                 Fail("appsettings.json is missing or malformed. Expected AppInfo and AppSettings sections.");
+                return;
+            }
+
+            var settingsProblem = GetSettingsProblem(rootConfig.AppSettings);
+            if (settingsProblem != null)
+            {
+                Fail("appsettings.json has an invalid value. " + settingsProblem);
                 return;
             }
 
@@ -79,6 +97,28 @@ public class DisplayWorker(
         logger.LogCritical("{Message}", message);
         Environment.ExitCode = 1;
         lifetime.StopApplication();
+    }
+
+    /// <summary>
+    /// settings the update loop cannot run with. These need a person to fix,
+    /// so they stop the service cleanly instead of failing over and over.
+    /// </summary>
+    private static string? GetSettingsProblem(AppSettings settings)
+    {
+        if (settings.PollingInterval <= 0)
+            return "PollingInterval must be a positive number of milliseconds.";
+
+        try
+        {
+            _ = settings.VendorIdInt;
+            _ = settings.ProductIdInt;
+        }
+        catch (Exception ex) when (ex is FormatException or OverflowException or ArgumentException)
+        {
+            return "VendorId and ProductId must be hexadecimal numbers such as 0x2022.";
+        }
+
+        return null;
     }
 
     private async Task WriteToDisplay(HardwareMonitor monitor, RootConfig rootConfig, CancellationToken stoppingToken)
