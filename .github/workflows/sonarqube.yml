@@ -8,6 +8,8 @@ on:
 jobs:
   build:
     name: Build and analyze
+    # fork pull requests get no OIDC token, so the SonarQube login step cannot run there
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: windows-latest
     permissions:
       contents: read
