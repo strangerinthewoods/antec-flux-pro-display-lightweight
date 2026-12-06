@@ -1,83 +1,55 @@
-using FluxProDisplay.DTOs.AppSettings;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.EventLog;
 
 namespace FluxProDisplay;
 
 internal static class Program
 {
-    // name of the mutex
-    private const string MutexName = "FluxProDisplay_SingleInstance_Mutex";
-
     /// <summary>
     ///  The main entry point for the application.
+    ///  With no arguments it runs the display loop, either under the Windows
+    ///  Service Control Manager or in the foreground when started from a console.
     /// </summary>
-    [STAThread]
-    private static void Main()
+    private static int Main(string[] args)
     {
-        try
+        switch (args.FirstOrDefault()?.ToLowerInvariant())
         {
-            using (new Mutex(true, MutexName, out var createdNew))
-            {
-                if (!createdNew)
-                {
-                    MessageBox.Show(
-                        "Another instance of FluxProDisplay is already running.",
-                        "Instance Running",
-                        MessageBoxButtons.OK,
-                        MessageBoxIcon.Warning);
-                    return;
-                }
-                
-                // set up appsettings configuration
-                var configuration = new ConfigurationBuilder()
-                    .SetBasePath(AppContext.BaseDirectory)
-                    .AddJsonFile("appsettings.json", optional: false, reloadOnChange: false)
-                    .Build();
-
-                var rootConfig = configuration.Get<RootConfig>();
-
-                if (rootConfig?.AppInfo == null || rootConfig.AppSettings == null)
-                {
-                    MessageBox.Show(
-                        "appsettings.json is missing or malformed. Expected AppInfo and AppSettings sections.",
-                        "Configuration Error",
-                        MessageBoxButtons.OK,
-                        MessageBoxIcon.Error);
-                    Environment.Exit(1);
-                }
-
-                ApplicationConfiguration.Initialize();
-                Application.Run(new FluxProDisplayTray(rootConfig!));
-            }
+            case null:
+                break;
+            case "install":
+                return ServiceInstaller.RunInteractive(ServiceInstaller.Install);
+            case "uninstall":
+                return ServiceInstaller.RunInteractive(ServiceInstaller.Uninstall);
+            default:
+                Console.WriteLine(AppMetadata.Name + " " + AppMetadata.Version);
+                Console.WriteLine("Usage:");
+                Console.WriteLine("  FluxProDisplay.exe install     install and start the Windows service");
+                Console.WriteLine("  FluxProDisplay.exe uninstall   stop and remove the Windows service");
+                Console.WriteLine("  FluxProDisplay.exe             run in the foreground (Ctrl+C to stop)");
+                return 1;
         }
-        catch (Exception ex)
+
+        // appsettings.json lives next to the executable, not in the service's working directory
+        var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
         {
-            // debug logs for this are located in %APPDATA%\FluxProDisplay\error.log
-            Logger.LogError(ex);
-            throw;
-        }
-    }
-}
+            Args = args,
+            ContentRootPath = AppContext.BaseDirectory
+        });
 
-internal static class Logger
-{
-    public static void LogError(Exception ex)
-    {
-        try
-        {
-            var logPath = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                "FluxProDisplay",
-                "error.log");
+        builder.Services.AddWindowsService(options => options.ServiceName = ServiceInstaller.ServiceName);
+        builder.Services.AddHostedService<DisplayWorker>();
 
-            Directory.CreateDirectory(Path.GetDirectoryName(logPath)!);
-            File.AppendAllText(
-                logPath,
-                $"[{DateTime.Now:O}] {ex}{Environment.NewLine}{Environment.NewLine}");
-        }
-        catch
+        // connection changes and startup failures go to the Windows Event Log (Application)
+        builder.Logging.AddFilter<EventLogLoggerProvider>(nameof(FluxProDisplay), LogLevel.Information);
+        if (builder.Configuration.GetValue<bool>("AppInfo:Debug"))
         {
-            // a failure to log must not crash the app
+            builder.Logging.AddFilter(nameof(FluxProDisplay), LogLevel.Debug);
         }
+
+        builder.Build().Run();
+        return Environment.ExitCode;
     }
 }
