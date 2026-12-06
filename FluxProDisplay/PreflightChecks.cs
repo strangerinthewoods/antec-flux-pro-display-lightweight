@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Security.AccessControl;
 using System.Security.Principal;
-using LibreHardwareMonitor.PawnIo;
+using Microsoft.Win32;
 
 namespace FluxProDisplay;
 
@@ -9,6 +9,7 @@ public static class PreflightChecks
 {
     // minimum version needed for pawnIO so it runs fine.
     private const string PawnIoLatestVersion = "2.1.0.0";
+    private const string PawnIoUninstallKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO";
 
     /// <summary>
     /// check if IUnity is running on the user's system.
@@ -24,8 +25,25 @@ public static class PreflightChecks
     /// </summary>
     public static string? GetPawnIoProblem()
     {
-        if (!PawnIo.IsInstalled) return "PawnIO driver is not installed.";
-        if (PawnIo.Version < new Version(PawnIoLatestVersion)) return "PawnIO driver is outdated.";
+        var version = GetPawnIoVersion();
+        if (version == null) return "PawnIO driver is not installed.";
+        if (version < new Version(PawnIoLatestVersion)) return "PawnIO driver is outdated.";
+        return null;
+    }
+
+    /// <summary>
+    /// reads the installed PawnIO version from the registry on every call.
+    /// LibreHardwareMonitor's PawnIo.Version is cached at first use, so it is stale right after setup runs.
+    /// </summary>
+    private static Version? GetPawnIoVersion()
+    {
+        foreach (var view in new[] { RegistryView.Default, RegistryView.Registry64 })
+        {
+            using var baseKey = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view);
+            using var key = baseKey.OpenSubKey(PawnIoUninstallKey);
+            if (Version.TryParse(key?.GetValue("DisplayVersion") as string, out var version)) return version;
+        }
+
         return null;
     }
 
