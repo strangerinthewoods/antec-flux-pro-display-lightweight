@@ -10,7 +10,7 @@ namespace FluxProDisplay;
 /// registers and removes the Windows service. Driver prompts happen here because
 /// a service has no desktop to show them on.
 /// </summary>
-internal static class ServiceInstaller
+internal static partial class ServiceInstaller
 {
     public const string ServiceName = "FluxProDisplay";
 
@@ -190,6 +190,7 @@ internal static class ServiceInstaller
         }
     }
 
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern uint GetConsoleProcessList(uint[] processList, uint processCount);
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    private static partial uint GetConsoleProcessList([MarshalAs(UnmanagedType.LPArray)] uint[] processList,
+        uint processCount);
 }
