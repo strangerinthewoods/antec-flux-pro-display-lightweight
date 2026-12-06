@@ -7,7 +7,7 @@ It runs as a real Windows service (`FluxProDisplay`), so it starts with Windows 
 Requires Administrator privileges to install, in order to register the service and fetch CPU and GPU data from libre hardware monitor's library.
 
 ## Installation
-1. Extract the files to a folder only administrators can modify, e.g. `C:\Program Files\FluxProDisplay`. The service runs with SYSTEM privileges, so do not keep it in a folder other users can write to.
+1. Extract the files to a folder only administrators can modify, e.g. `C:\Program Files\FluxProDisplay`. The service runs with SYSTEM privileges, so `install` refuses to run from a folder (or with files) that accounts other than Administrators and SYSTEM can modify, and names the account in the error.
 2. Run `install.cmd` (or `FluxProDisplay.exe install` from an administrator terminal).
 3. You will be asked to either update or install the PawnIO driver. More information can be found in the Dependencies section below.
 4. That is it! The service is started and will start automatically with Windows.

@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Security.AccessControl;
 using System.Security.Principal;
 using System.ServiceProcess;
 
@@ -54,8 +55,9 @@ internal static class ServiceInstaller
             throw new InvalidOperationException(
                 "iUnity is running, please end the iUnity program and its related processes from task manager and try again.");
 
+        // checked before the driver prompt so a refused install changes nothing
+        EnsureLocationIsProtected(exePath);
         EnsurePawnIoDriver();
-        WarnIfLocationIsUnprotected(exePath);
         RemoveLegacyStartupTask();
 
         // quoted so a path with spaces cannot be resolved to a different executable
@@ -125,27 +127,121 @@ internal static class ServiceInstaller
 
     /// <summary>
     /// the service runs as LocalSystem, so anyone who can replace its files gets full control of the machine.
+    /// Refuses to install unless only Administrators, SYSTEM and TrustedInstaller can change them.
     /// </summary>
-    private static void WarnIfLocationIsUnprotected(string exePath)
+    private static void EnsureLocationIsProtected(string exePath)
     {
-        var directory = Path.GetFullPath(Path.GetDirectoryName(exePath)!) + Path.DirectorySeparatorChar;
-        var protectedRoots = new[]
-        {
-            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
-            Environment.GetFolderPath(Environment.SpecialFolder.Windows)
-        };
+        var directory = new DirectoryInfo(Path.GetDirectoryName(Path.GetFullPath(exePath))!);
+        var trusted = GetTrustedAccounts();
 
-        foreach (var root in protectedRoots)
+        var problem = FindUntrustedAccess(directory, ReplaceRights | AddRights, trusted);
+
+        // a parent folder that can be renamed or emptied lets the whole folder be swapped
+        for (var parent = directory.Parent; problem == null && parent != null; parent = parent.Parent)
         {
-            if (root.Length == 0) continue;
-            if (directory.StartsWith(root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar,
-                    StringComparison.OrdinalIgnoreCase)) return;
+            problem = FindUntrustedAccess(parent, ReplaceRights, trusted);
         }
 
-        Console.WriteLine("Warning: " + directory + " is outside Program Files.");
-        Console.WriteLine("The service runs with SYSTEM privileges, so make sure only administrators can modify this folder,");
-        Console.WriteLine("or move the files to C:\\Program Files and run install again.");
+        if (problem == null)
+        {
+            var options = new EnumerationOptions
+            {
+                RecurseSubdirectories = true,
+                AttributesToSkip = FileAttributes.None,
+                IgnoreInaccessible = false
+            };
+            foreach (var entry in directory.EnumerateFileSystemInfos("*", options))
+            {
+                problem = FindUntrustedAccess(entry, ReplaceRights | AddRights, trusted);
+                if (problem != null) break;
+            }
+        }
+
+        if (problem == null) return;
+
+        throw new InvalidOperationException(
+            problem + Environment.NewLine +
+            "The service runs with SYSTEM privileges, so only Administrators and SYSTEM may be able to change its files." +
+            Environment.NewLine +
+            "Copy the folder into " + Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles) +
+            " (copy, not move, so it gets that folder's permissions) and run install again.");
+    }
+
+    // WRITE_DAC, WRITE_OWNER, DELETE, FILE_DELETE_CHILD, GENERIC_ALL, GENERIC_WRITE
+    private const int ReplaceRights = 0x00040000 | 0x00080000 | 0x00010000 | 0x00000040 | 0x10000000 | 0x40000000;
+
+    // FILE_WRITE_DATA / FILE_ADD_FILE, FILE_APPEND_DATA / FILE_ADD_SUBDIRECTORY
+    private const int AddRights = 0x00000002 | 0x00000004;
+
+    private const int TokenElevationTypeClass = 18;
+    private const int TokenElevationTypeDefault = 1;
+
+    private static List<SecurityIdentifier> GetTrustedAccounts()
+    {
+        var trusted = new List<SecurityIdentifier>
+        {
+            new(WellKnownSidType.BuiltinAdministratorsSid, null),
+            new(WellKnownSidType.LocalSystemSid, null),
+            // TrustedInstaller service account
+            new("S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464")
+        };
+
+        // an administrator without a UAC split token (built-in Administrator, UAC turned off) has
+        // full rights in every process, so files that account can change are no extra exposure.
+        // With UAC the same account also runs unelevated programs, so it is not trusted.
+        using var identity = WindowsIdentity.GetCurrent();
+        if (identity.User != null &&
+            GetTokenInformation(identity.Token, TokenElevationTypeClass, out var elevationType, sizeof(int), out _) &&
+            elevationType == TokenElevationTypeDefault)
+        {
+            trusted.Add(identity.User);
+        }
+
+        return trusted;
+    }
+
+    /// <summary>
+    /// returns a description of the first account outside the trusted ones that owns the item
+    /// or is allowed any of the given rights on it, or null when there is none.
+    /// </summary>
+    private static string? FindUntrustedAccess(FileSystemInfo item, int rights, List<SecurityIdentifier> trusted)
+    {
+        const AccessControlSections sections = AccessControlSections.Owner | AccessControlSections.Access;
+        FileSystemSecurity security = item is DirectoryInfo directory
+            ? directory.GetAccessControl(sections)
+            : ((FileInfo)item).GetAccessControl(sections);
+        var descriptor = new RawSecurityDescriptor(security.GetSecurityDescriptorBinaryForm(), 0);
+
+        if (descriptor.DiscretionaryAcl == null)
+            return item.FullName + " has no access control list, so everyone can modify it.";
+
+        if (descriptor.Owner != null && !trusted.Contains(descriptor.Owner))
+            return item.FullName + " is owned by " + AccountName(descriptor.Owner) + ", who can change its permissions.";
+
+        foreach (var entry in descriptor.DiscretionaryAcl)
+        {
+            if (entry is not QualifiedAce { AceQualifier: AceQualifier.AccessAllowed } ace) continue;
+            // inherit-only entries apply to children, which are checked on their own
+            if ((ace.AceFlags & AceFlags.InheritOnly) != 0) continue;
+            if ((ace.AccessMask & rights) == 0) continue;
+            if (trusted.Contains(ace.SecurityIdentifier)) continue;
+
+            return item.FullName + " can be modified by " + AccountName(ace.SecurityIdentifier) + ".";
+        }
+
+        return null;
+    }
+
+    private static string AccountName(SecurityIdentifier sid)
+    {
+        try
+        {
+            return sid.Translate(typeof(NTAccount)).Value;
+        }
+        catch (Exception)
+        {
+            return sid.Value;
+        }
     }
 
     private static void RemoveLegacyStartupTask()
@@ -216,4 +312,9 @@ internal static class ServiceInstaller
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern uint GetConsoleProcessList(uint[] processList, uint processCount);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetTokenInformation(IntPtr token, int informationClass, out int information,
+        int informationLength, out int returnLength);
 }
