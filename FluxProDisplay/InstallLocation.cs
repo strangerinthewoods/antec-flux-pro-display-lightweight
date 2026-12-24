@@ -113,18 +113,53 @@ internal static partial class InstallLocation
         if (descriptor.Owner != null && !trusted.Contains(descriptor.Owner))
             return item.FullName + " is owned by " + AccountName(descriptor.Owner) + ", who can change its permissions.";
 
+        var denyMasks = new Dictionary<SecurityIdentifier, FileSystemRights>();
+        foreach (var entry in descriptor.DiscretionaryAcl)
+        {
+            if (entry is not QualifiedAce
+                {
+                    AceQualifier: AceQualifier.AccessDenied
+                } deny ||
+                deny.AceFlags.HasFlag(AceFlags.InheritOnly))
+            {
+                continue;
+            }
+
+            denyMasks.TryGetValue(deny.SecurityIdentifier, out var denied);
+            denyMasks[deny.SecurityIdentifier] = denied | ExpandModificationRights((FileSystemRights)deny.AccessMask, rights);
+        }
+
         foreach (var entry in descriptor.DiscretionaryAcl)
         {
             if (entry is not QualifiedAce { AceQualifier: AceQualifier.AccessAllowed } ace) continue;
             // inherit-only entries apply to children, which are checked on their own
             if (ace.AceFlags.HasFlag(AceFlags.InheritOnly)) continue;
-            if (((FileSystemRights)ace.AccessMask & rights) == 0) continue;
             if (trusted.Contains(ace.SecurityIdentifier)) continue;
+
+            var allowed = ExpandModificationRights((FileSystemRights)ace.AccessMask, rights) & rights;
+            denyMasks.TryGetValue(ace.SecurityIdentifier, out var denied);
+            allowed &= ~denied;
+            if (allowed == 0) continue;
 
             return item.FullName + " can be modified by " + AccountName(ace.SecurityIdentifier) + ".";
         }
 
         return null;
+    }
+
+    private static FileSystemRights ExpandModificationRights(FileSystemRights mask, FileSystemRights modificationRights)
+    {
+        var expanded = mask & modificationRights;
+        if ((mask & GenericAll) != 0)
+            expanded |= modificationRights;
+        if ((mask & GenericWrite) != 0)
+        {
+            expanded |= FileSystemRights.WriteData |
+                        FileSystemRights.AppendData |
+                        FileSystemRights.WriteAttributes |
+                        FileSystemRights.WriteExtendedAttributes;
+        }
+        return expanded;
     }
 
     private static string AccountName(SecurityIdentifier sid)
