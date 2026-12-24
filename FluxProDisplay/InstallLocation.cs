@@ -11,7 +11,6 @@ namespace FluxProDisplay;
 internal static partial class InstallLocation
 {
     private const string TrustedInstallerSid = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464";
-
     private const FileSystemRights GenericAll = (FileSystemRights)0x10000000;
     private const FileSystemRights GenericWrite = (FileSystemRights)0x40000000;
 
@@ -107,69 +106,32 @@ internal static partial class InstallLocation
             : ((FileInfo)item).GetAccessControl(sections);
         var descriptor = new RawSecurityDescriptor(security.GetSecurityDescriptorBinaryForm(), 0);
 
-        if (descriptor.DiscretionaryAcl == null)
-            return item.FullName + " has no access control list, so everyone can modify it.";
-
-        if (descriptor.Owner != null && !trusted.Contains(descriptor.Owner))
-            return item.FullName + " is owned by " + AccountName(descriptor.Owner) + ", who can change its permissions.";
-
-        var denyMasks = new Dictionary<SecurityIdentifier, FileSystemRights>();
-        foreach (var entry in descriptor.DiscretionaryAcl)
+        var entries = descriptor.DiscretionaryAcl?
+            .Cast<GenericAce>()
+            .OfType<QualifiedAce>()
+            .Select(ace => new AclAccessEntry(
+                ace.AceQualifier,
+                ace.AceFlags,
+                ace.AccessMask,
+                ace.SecurityIdentifier.Value))
+            .ToArray() ?? [];
+        var policyDescriptor = new AclDescriptor(
+            descriptor.DiscretionaryAcl != null,
+            descriptor.Owner?.Value,
+            entries);
+        var trustedSids = trusted.Select(sid => sid.Value).ToHashSet(StringComparer.Ordinal);
+        var issue = AclAccessEvaluator.FindIssue(policyDescriptor, rights, trustedSids);
+        return issue?.Kind switch
         {
-            if (entry is not QualifiedAce
-                {
-                    AceQualifier: AceQualifier.AccessDenied
-                } deny ||
-                deny.AceFlags.HasFlag(AceFlags.InheritOnly))
-            {
-                continue;
-            }
-
-            denyMasks.TryGetValue(deny.SecurityIdentifier, out var denied);
-            denyMasks[deny.SecurityIdentifier] = denied | ExpandModificationRights((FileSystemRights)deny.AccessMask, rights);
-        }
-
-        foreach (var entry in descriptor.DiscretionaryAcl)
-        {
-            if (entry is not QualifiedAce { AceQualifier: AceQualifier.AccessAllowed } ace) continue;
-            // inherit-only entries apply to children, which are checked on their own
-            if (ace.AceFlags.HasFlag(AceFlags.InheritOnly)) continue;
-            if (trusted.Contains(ace.SecurityIdentifier)) continue;
-
-            var allowed = ExpandModificationRights((FileSystemRights)ace.AccessMask, rights) & rights;
-            denyMasks.TryGetValue(ace.SecurityIdentifier, out var denied);
-            allowed &= ~denied;
-            if (allowed == 0) continue;
-
-            return item.FullName + " can be modified by " + AccountName(ace.SecurityIdentifier) + ".";
-        }
-
-        return null;
-    }
-
-    private static FileSystemRights ExpandModificationRights(FileSystemRights mask, FileSystemRights modificationRights)
-    {
-        var expanded = mask & modificationRights;
-        if ((mask & GenericAll) != 0)
-            expanded |= modificationRights;
-        if ((mask & GenericWrite) != 0)
-        {
-            expanded |= FileSystemRights.WriteData |
-                        FileSystemRights.AppendData |
-                        FileSystemRights.WriteAttributes |
-                        FileSystemRights.WriteExtendedAttributes;
-        }
-        return expanded;
-    }
-
-    internal static FileSystemRights GetEffectiveAllowedMask(
-        FileSystemRights allowedMask,
-        FileSystemRights requestedRights,
-        FileSystemRights deniedMask)
-    {
-        allowedMask &= requestedRights;
-        if (allowedMask == 0) return 0;
-        return allowedMask & ~deniedMask;
+            AclAccessIssueKind.MissingAcl =>
+                item.FullName + " has no access control list, so everyone can modify it.",
+            AclAccessIssueKind.UntrustedOwner =>
+                item.FullName + " is owned by " + AccountName(new SecurityIdentifier(issue.Sid!)) +
+                ", who can change its permissions.",
+            AclAccessIssueKind.UntrustedWriteAccess =>
+                item.FullName + " can be modified by " + AccountName(new SecurityIdentifier(issue.Sid!)) + ".",
+            _ => null
+        };
     }
 
     private static string AccountName(SecurityIdentifier sid)

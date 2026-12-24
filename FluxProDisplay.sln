@@ -4,6 +4,10 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FluxProDisplay", "FluxProDi
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FluxProDisplay.Tests", "FluxProDisplay.Tests\FluxProDisplay.Tests.csproj", "{8F2B7C8D-3FC7-4DC1-9A73-7E15C4BE20C5}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FluxProDisplayTray", "FluxProDisplayTray\FluxProDisplayTray.csproj", "{B7E4B247-0A64-44DE-9E2E-D6C26B772249}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FluxProDisplay.Contracts", "FluxProDisplay.Contracts\FluxProDisplay.Contracts.csproj", "{96694D20-2723-4AB3-9223-74AF1C81D2B0}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -18,5 +22,13 @@ Global
 		{8F2B7C8D-3FC7-4DC1-9A73-7E15C4BE20C5}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{8F2B7C8D-3FC7-4DC1-9A73-7E15C4BE20C5}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{8F2B7C8D-3FC7-4DC1-9A73-7E15C4BE20C5}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B7E4B247-0A64-44DE-9E2E-D6C26B772249}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B7E4B247-0A64-44DE-9E2E-D6C26B772249}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B7E4B247-0A64-44DE-9E2E-D6C26B772249}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B7E4B247-0A64-44DE-9E2E-D6C26B772249}.Release|Any CPU.Build.0 = Release|Any CPU
+		{96694D20-2723-4AB3-9223-74AF1C81D2B0}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{96694D20-2723-4AB3-9223-74AF1C81D2B0}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{96694D20-2723-4AB3-9223-74AF1C81D2B0}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{96694D20-2723-4AB3-9223-74AF1C81D2B0}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 EndGlobal

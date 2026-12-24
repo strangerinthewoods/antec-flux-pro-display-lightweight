@@ -1,8 +1,8 @@
 [![Latest Release](https://github.com/archotechna/antec-flux-pro-display-lightweight/actions/workflows/dotnet-build-and-push.yml/badge.svg)](https://github.com/archotechna/antec-flux-pro-display-lightweight/actions/workflows/dotnet-build-and-push.yml)
 ## Antec Flux Pro Display Service
-A small, lightweight Windows service that gets system cpu and gpu temperature using libre hardware monitor's library. Data is displayed directly to your Antec Flux Pro display on the side of the case.
+A small Windows service that gets system CPU and GPU temperature using LibreHardwareMonitor and sends it to your Antec Flux Pro display. An optional tray app shows service state, display connection, and both app and service versions.
 
-It runs as a real Windows service (`FluxProDisplay`), so it starts with Windows before anyone logs in and has no window or tray icon.
+The service (`FluxProDisplay`) starts with Windows before anyone logs in. The separate `FluxProDisplayTray.exe` runs in the signed-in user's session.
 
 Requires Administrator privileges to install, in order to register the service and fetch CPU and GPU data from libre hardware monitor's library.
 
@@ -11,6 +11,7 @@ Requires Administrator privileges to install, in order to register the service a
 2. Run `install.cmd` (or `FluxProDisplay.exe install` from an administrator terminal).
 3. You will be asked to either update or install the PawnIO driver. More information can be found in the Dependencies section below.
 4. That is it! The service is started and will start automatically with Windows.
+5. To see status in the notification area, launch `FluxProDisplayTray.exe` after sign-in. The tray app shows whether the service is responding, whether the display is connected, and the tray/service versions.
 
 If you used an older version, the installer removes its "Start with Windows" scheduled task. Quit the old tray app before installing.
 
@@ -18,6 +19,7 @@ If you used an older version, the installer removes its "Start with Windows" sch
 - Stop / start: `sc stop FluxProDisplay` / `sc start FluxProDisplay`, or use `services.msc` ("Antec Flux Pro Display Service").
 - Remove: run `uninstall.cmd` (or `FluxProDisplay.exe uninstall`).
 - Status and errors (display connected / not connected, startup problems) are written to the Windows Event Log: Event Viewer > Windows Logs > Application, source `FluxProDisplay`.
+- The optional tray app polls a read-only local named pipe for display status and service version; it does not control the service.
 - Troubleshooting: stop the service and run `FluxProDisplay.exe` with no arguments from an administrator terminal to run it in the foreground. With `"Debug": true` in `appsettings.json` it prints the CPU and GPU temperature on every update.
 - Restart the service after editing `appsettings.json`.
 

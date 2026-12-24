@@ -43,7 +43,8 @@ jobs:
       - name: Build and analyze
         shell: powershell
         run: |
-          & "$env:USERPROFILE\.sonar\cache\scanner\dotnet-sonarscanner" begin /k:"strangerinthewoods_antec-flux-pro-display-lightweight" /o:"strangerinthewoods" /d:sonar.token="${{ steps.auth.outputs.sonar-token }}" /d:sonar.cs.opencover.reportsPaths="${env:GITHUB_WORKSPACE}\TestResults\coverage.opencover.xml" /d:sonar.tests="FluxProDisplay.Tests"
+          # Exclude OS, filesystem, registry, hardware-library, and WinForms adapters; their policies and workflows are tested independently.
+          & "$env:USERPROFILE\.sonar\cache\scanner\dotnet-sonarscanner" begin /k:"strangerinthewoods_antec-flux-pro-display-lightweight" /o:"strangerinthewoods" /d:sonar.token="${{ steps.auth.outputs.sonar-token }}" /d:sonar.cs.opencover.reportsPaths="${env:GITHUB_WORKSPACE}\TestResults\coverage.opencover.xml" /d:sonar.tests="FluxProDisplay.Tests" /d:sonar.coverage.exclusions="**/PawnIoDriverInstaller.cs,**/WindowsServiceInstallPlatform.cs,**/SystemDisplayRuntime.cs,**/LibreHardwareBackend.cs,**/UpdateVisitor.cs,**/ServiceInstaller.cs,**/InstallLocation.cs,**/PreflightChecks.cs,**/FluxProDisplayTray/Program.cs,**/FluxProDisplayTray/TrayApplicationContext.cs"
           dotnet build
           dotnet test FluxProDisplay.sln --no-build /p:CollectCoverage=true /p:CoverletOutputFormat=opencover /p:CoverletOutput="${env:GITHUB_WORKSPACE}\TestResults\coverage.opencover.xml"
           & "$env:USERPROFILE\.sonar\cache\scanner\dotnet-sonarscanner" end /d:sonar.token="${{ steps.auth.outputs.sonar-token }}"

@@ -1,5 +1,4 @@
 using FluxProDisplay.DTOs.AppSettings;
-using HidLibrary;
 using System.ServiceProcess;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
@@ -7,16 +6,19 @@ using Microsoft.Extensions.Logging;
 
 namespace FluxProDisplay;
 
-public class DisplayWorker(
+internal sealed class DisplayWorker(
     IConfiguration configuration,
     IHostApplicationLifetime lifetime,
     IHostLifetime hostLifetime,
-    ILogger<DisplayWorker> logger) : BackgroundService
+    ILogger<DisplayWorker> logger,
+    IDisplayRuntime runtime,
+    IPollTimerFactory pollTimerFactory,
+    DisplayStatusState statusState) : BackgroundService
 {
     // Win32 ERROR_EXCEPTION_IN_SERVICE
     private const int ErrorExceptionInService = 1064;
 
-    private HidDevice? _device;
+    private IDisplayDevice? _device;
     private byte[]? _payload;
     private bool? _connected;
     private string? _lastTickError;
@@ -27,7 +29,7 @@ public class DisplayWorker(
 
         try
         {
-            var rootConfig = LoadConfig(configuration, out var configProblem);
+            var rootConfig = DisplayConfiguration.Load(configuration, out var configProblem);
             if (rootConfig == null)
             {
                 Fail(configProblem!);
@@ -35,14 +37,14 @@ public class DisplayWorker(
             }
 
             // check if iUnity is running to prevent conflicts before doing anything else
-            if (PreflightChecks.IsIUnityRunning())
+            if (runtime.IsIUnityRunning)
             {
                 Fail("iUnity is running, please end the iUnity program and its related processes from task manager and try again.");
                 return;
             }
 
             // check if PawnIO driver is installed.
-            var pawnIoProblem = PreflightChecks.GetPawnIoProblem();
+            var pawnIoProblem = runtime.PawnIoProblem;
             if (pawnIoProblem != null)
             {
                 Fail(pawnIoProblem + " Run \"FluxProDisplay.exe install\" from an administrator terminal to set it up.");
@@ -54,7 +56,7 @@ public class DisplayWorker(
                 logger.LogInformation("{Name} {Version} started", AppMetadata.Name, AppMetadata.Version);
             }
 
-            using var monitor = new HardwareMonitor();
+            using var monitor = runtime.CreateMonitor();
             await WriteToDisplay(monitor, rootConfig, stoppingToken);
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -88,57 +90,14 @@ public class DisplayWorker(
     /// reads appsettings.json. Returns null and the reason when the update loop cannot run with it.
     /// These problems need a person to fix, so they stop the service cleanly instead of failing over and over.
     /// </summary>
-    internal static RootConfig? LoadConfig(IConfiguration configuration, out string? problem)
-    {
-        const string invalidValue = "appsettings.json has an invalid value. ";
-        problem = null;
-
-        RootConfig? rootConfig;
-        try
-        {
-            rootConfig = configuration.Get<RootConfig>();
-        }
-        catch (InvalidOperationException ex)
-        {
-            // a value of the wrong type, e.g. text where a number is expected
-            problem = invalidValue + ex.Message;
-            return null;
-        }
-
-        if (rootConfig?.AppInfo == null || rootConfig.AppSettings == null)
-        {
-            problem = "appsettings.json is missing or malformed. Expected AppInfo and AppSettings sections.";
-            return null;
-        }
-
-        if (rootConfig.AppSettings.PollingInterval <= 0)
-        {
-            problem = invalidValue + "PollingInterval must be a positive number of milliseconds.";
-            return null;
-        }
-
-        try
-        {
-            _ = rootConfig.AppSettings.VendorIdInt;
-            _ = rootConfig.AppSettings.ProductIdInt;
-        }
-        catch (Exception ex) when (ex is FormatException or OverflowException or ArgumentException)
-        {
-            problem = invalidValue + "VendorId and ProductId must be hexadecimal numbers such as 0x2022.";
-            return null;
-        }
-
-        return rootConfig;
-    }
-
-    private async Task WriteToDisplay(HardwareMonitor monitor, RootConfig rootConfig, CancellationToken stoppingToken)
+    private async Task WriteToDisplay(ITemperatureMonitor monitor, RootConfig rootConfig, CancellationToken stoppingToken)
     {
         var debug = rootConfig.AppInfo.Debug;
         var vendorId = rootConfig.AppSettings.VendorIdInt;
         var productId = rootConfig.AppSettings.ProductIdInt;
 
         // interval is in ms, set in appsettings.json
-        using var pollTimer = new PeriodicTimer(TimeSpan.FromMilliseconds(rootConfig.AppSettings.PollingInterval));
+        using var pollTimer = pollTimerFactory.Create(rootConfig.AppSettings.PollingInterval);
 
         do
         {
@@ -157,13 +116,13 @@ public class DisplayWorker(
 
                 if (_device == null)
                 {
-                    _device = HidDevices.Enumerate(vendorId, productId).FirstOrDefault();
+                    _device = runtime.FindDisplay(vendorId, productId);
                     _payload = null;
                 }
 
                 if (_device != null)
                 {
-                    var reportLength = _device.Capabilities.OutputReportByteLength;
+                    var reportLength = _device.OutputReportByteLength;
                     if (_payload == null || _payload.Length != reportLength)
                     {
                         _payload = new byte[reportLength];
@@ -178,7 +137,7 @@ public class DisplayWorker(
 
                     try
                     {
-                        FillPayload(_payload, cpuTemp, gpuTemp);
+                        DisplayProtocol.FillPayload(_payload, cpuTemp, gpuTemp);
                         // HidLibrary 3.3.40's WriteAsync implementation uses delegates unsupported by .NET 10.
                         // The synchronous call is retained for .NET 10 compatibility.
 #pragma warning disable S6966
@@ -226,6 +185,7 @@ public class DisplayWorker(
     {
         if (_connected == connected) return;
         _connected = connected;
+        statusState.SetDisplayConnected(connected);
 
         if (connected) logger.LogInformation("Display: Connected");
         else logger.LogWarning("Display: Not Connected");
@@ -235,31 +195,4 @@ public class DisplayWorker(
     /// fills the temperature digits and checksum into a pre-allocated payload buffer.
     /// the constant report header (bytes 0-5) is written once at buffer creation.
     /// </summary>
-    internal static void FillPayload(byte[] payload, float? cpuTemperature, float? gpuTemperature)
-    {
-        var roundedCpuTemp = Math.Round(cpuTemperature ?? 0, 1);
-        var roundedGpuTemp = Math.Round(gpuTemperature ?? 0, 1);
-
-        var wholeNumCpuTemp = (int)roundedCpuTemp;
-        var tensPlaceCpuTemp = wholeNumCpuTemp / 10;
-        var onesPlaceCpuTemp = wholeNumCpuTemp % 10;
-        var tenthsPlaceCpuTemp = (int)((roundedCpuTemp - wholeNumCpuTemp) * 10);
-
-        var wholeNumGpuTemp = (int)roundedGpuTemp;
-        var tensPlaceGpuTemp = wholeNumGpuTemp / 10;
-        var onesPlaceGpuTemp = wholeNumGpuTemp % 10;
-        var tenthsPlaceGpuTemp = (int)((roundedGpuTemp - wholeNumGpuTemp) * 10);
-
-        payload[6] = (byte)tensPlaceCpuTemp;
-        payload[7] = (byte)onesPlaceCpuTemp;
-        payload[8] = (byte)tenthsPlaceCpuTemp;
-
-        payload[9] = (byte)tensPlaceGpuTemp;
-        payload[10] = (byte)onesPlaceGpuTemp;
-        payload[11] = (byte)tenthsPlaceGpuTemp;
-
-        byte checksum = 0;
-        for (var i = 0; i < 12; i++) checksum += payload[i];
-        payload[12] = checksum;
-    }
 }

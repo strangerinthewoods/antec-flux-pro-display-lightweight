@@ -28,7 +28,9 @@ jobs:
         jq '.AppInfo.Debug = false' FluxProDisplay/appsettings.json > tmp.json && mv tmp.json FluxProDisplay/appsettings.json
 
     - name: Build and publish
-      run: dotnet publish -c Release -r win-x64 -p:SelfContained=false -p:Version=${GITHUB_REF#refs/tags/v} --property:PublishDir=$(pwd)/publish
+      run: |
+        dotnet publish FluxProDisplay/FluxProDisplay.csproj -c Release -r win-x64 -p:SelfContained=false -p:Version=${GITHUB_REF#refs/tags/v} -o "$(pwd)/publish"
+        dotnet publish FluxProDisplayTray/FluxProDisplayTray.csproj -c Release -r win-x64 -p:SelfContained=false -p:Version=${GITHUB_REF#refs/tags/v} -o "$(pwd)/publish"
 
     - name: Zip published output
       run: |

@@ -11,7 +11,7 @@ public class DisplayWorkerTests
     {
         var payload = new byte[13];
 
-        DisplayWorker.FillPayload(payload, 55.4f, 61.8f);
+        DisplayProtocol.FillPayload(payload, 55.4f, 61.8f);
 
         Assert.Equal(5, payload[6]);
         Assert.Equal(5, payload[7]);
@@ -28,7 +28,7 @@ public class DisplayWorkerTests
     {
         var payload = new byte[13];
 
-        DisplayWorker.FillPayload(payload, null, null);
+        DisplayProtocol.FillPayload(payload, null, null);
 
         Assert.All(payload[..12], value => Assert.Equal(0, value));
         Assert.Equal(0, payload[12]);
@@ -39,7 +39,7 @@ public class DisplayWorkerTests
     {
         var payload = new byte[13];
 
-        DisplayWorker.FillPayload(payload, 9.99f, 100.01f);
+        DisplayProtocol.FillPayload(payload, 9.99f, 100.01f);
 
         Assert.Equal(1, payload[6]);
         Assert.Equal(0, payload[7]);
@@ -62,7 +62,7 @@ public class DisplayWorkerTests
             })
             .Build();
 
-        var config = DisplayWorker.LoadConfig(configuration, out var problem);
+        var config = DisplayConfiguration.Load(configuration, out var problem);
 
         Assert.Null(problem);
         Assert.NotNull(config);
@@ -76,7 +76,7 @@ public class DisplayWorkerTests
     {
         var configuration = new ConfigurationBuilder().Build();
 
-        var config = DisplayWorker.LoadConfig(configuration, out var problem);
+        var config = DisplayConfiguration.Load(configuration, out var problem);
 
         Assert.Null(config);
         Assert.Contains("missing or malformed", problem);
@@ -89,7 +89,7 @@ public class DisplayWorkerTests
     {
         var configuration = ValidConfiguration(pollingInterval);
 
-        var config = DisplayWorker.LoadConfig(configuration, out var problem);
+        var config = DisplayConfiguration.Load(configuration, out var problem);
 
         Assert.Null(config);
         Assert.Contains("PollingInterval", problem);
@@ -107,7 +107,7 @@ public class DisplayWorkerTests
             })
             .Build();
 
-        var config = DisplayWorker.LoadConfig(configuration, out var problem);
+        var config = DisplayConfiguration.Load(configuration, out var problem);
 
         Assert.Null(config);
         Assert.Contains("hexadecimal", problem);
@@ -126,7 +126,7 @@ public class DisplayWorkerTests
             })
             .Build();
 
-        var config = DisplayWorker.LoadConfig(configuration, out var problem);
+        var config = DisplayConfiguration.Load(configuration, out var problem);
 
         Assert.Null(config);
         Assert.Contains("invalid value", problem);

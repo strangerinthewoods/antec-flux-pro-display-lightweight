@@ -1,30 +1,59 @@
-﻿using LibreHardwareMonitor.Hardware;
-
 namespace FluxProDisplay;
 
-public class HardwareMonitor : IDisposable
+internal enum HardwareKind
 {
-    private readonly Computer _computer;
-    private IHardware? _cpuHardware;
-    private ISensor? _cpuSensor;
-    private IHardware? _gpuHardware;
-    private ISensor? _gpuSensor;
+    Other,
+    Cpu,
+    GpuNvidia,
+    GpuAmd,
+    GpuIntel
+}
 
-    public HardwareMonitor()
+internal enum SensorKind
+{
+    Other,
+    Temperature
+}
+
+internal interface IHardwareNode
+{
+    HardwareKind Kind { get; }
+    IReadOnlyList<ISensorNode> Sensors { get; }
+    void Update();
+}
+
+internal interface ISensorNode
+{
+    SensorKind Kind { get; }
+    string Name { get; }
+    float? Value { get; }
+}
+
+internal interface IHardwareBackend : IDisposable
+{
+    IReadOnlyList<IHardwareNode> Hardware { get; }
+    void Open();
+}
+
+internal sealed class HardwareMonitor : ITemperatureMonitor
+{
+    private readonly IHardwareBackend _backend;
+    private IHardwareNode? _cpuHardware;
+    private ISensorNode? _cpuSensor;
+    private IHardwareNode? _gpuHardware;
+    private ISensorNode? _gpuSensor;
+
+    public HardwareMonitor() : this(new LibreHardwareBackend()) { }
+
+    internal HardwareMonitor(IHardwareBackend backend)
     {
-        _computer = new Computer()
-        {
-            IsCpuEnabled = true,
-            IsGpuEnabled = true
-        };
-
-        _computer.Open();
-        _computer.Accept(new UpdateVisitor());
+        _backend = backend;
+        _backend.Open();
     }
 
     public void Dispose()
     {
-        _computer.Close();
+        _backend.Dispose();
         GC.SuppressFinalize(this);
     }
 
@@ -48,16 +77,16 @@ public class HardwareMonitor : IDisposable
 
     private void ResolveCpuSensor()
     {
-        foreach (var hardware in _computer.Hardware)
+        foreach (var hardware in _backend.Hardware)
         {
-            if (hardware.HardwareType != HardwareType.Cpu) continue;
+            if (hardware.Kind != HardwareKind.Cpu) continue;
 
             hardware.Update();
 
-            ISensor? firstTempSensor = null;
+            ISensorNode? firstTempSensor = null;
             foreach (var sensor in hardware.Sensors)
             {
-                if (sensor.SensorType != SensorType.Temperature) continue;
+                if (sensor.Kind != SensorKind.Temperature) continue;
 
                 if (sensor.Name.Contains("Tctl/Tdie", StringComparison.OrdinalIgnoreCase) ||
                     sensor.Name.Contains("CPU Package", StringComparison.OrdinalIgnoreCase))
@@ -70,8 +99,6 @@ public class HardwareMonitor : IDisposable
                 firstTempSensor ??= sensor;
             }
 
-            // fall back to any CPU temperature sensor (laptops, Intel E-core
-            // parts, and older AMD chips don't always expose the preferred names)
             if (firstTempSensor != null)
             {
                 _cpuHardware = hardware;
@@ -83,15 +110,16 @@ public class HardwareMonitor : IDisposable
 
     private void ResolveGpuSensor()
     {
-        foreach (var hardware in _computer.Hardware)
+        foreach (var hardware in _backend.Hardware)
         {
-            if (hardware.HardwareType is not (HardwareType.GpuNvidia or HardwareType.GpuAmd or HardwareType.GpuIntel)) continue;
+            if (hardware.Kind is not (HardwareKind.GpuNvidia or HardwareKind.GpuAmd or HardwareKind.GpuIntel))
+                continue;
 
             hardware.Update();
 
             foreach (var sensor in hardware.Sensors)
             {
-                if (sensor.SensorType == SensorType.Temperature &&
+                if (sensor.Kind == SensorKind.Temperature &&
                     sensor.Name.Contains("GPU Core", StringComparison.OrdinalIgnoreCase))
                 {
                     _gpuHardware = hardware;

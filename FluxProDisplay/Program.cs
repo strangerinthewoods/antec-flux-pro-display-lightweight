@@ -13,25 +13,30 @@ internal static class Program
     ///  With no arguments it runs the display loop, either under the Windows
     ///  Service Control Manager or in the foreground when started from a console.
     /// </summary>
-    private static int Main(string[] args)
+    internal static int Main(string[] args)
     {
-        switch (args.FirstOrDefault()?.ToLowerInvariant())
-        {
-            case null:
-                break;
-            case "install":
-                return ServiceInstaller.RunInteractive(ServiceInstaller.Install);
-            case "uninstall":
-                return ServiceInstaller.RunInteractive(ServiceInstaller.Uninstall);
-            default:
+        return ProgramCommand.Run(
+            args,
+            () => ServiceInstaller.RunInteractive(ServiceInstaller.Install),
+            () => ServiceInstaller.RunInteractive(ServiceInstaller.Uninstall),
+            () =>
+            {
+                using var host = CreateHost(args);
+                host.Run();
+                return Environment.ExitCode;
+            },
+            () =>
+            {
                 Console.WriteLine(AppMetadata.Name + " " + AppMetadata.Version);
                 Console.WriteLine("Usage:");
                 Console.WriteLine("  FluxProDisplay.exe install     install and start the Windows service");
                 Console.WriteLine("  FluxProDisplay.exe uninstall   stop and remove the Windows service");
                 Console.WriteLine("  FluxProDisplay.exe             run in the foreground (Ctrl+C to stop)");
-                return 1;
-        }
+            });
+    }
 
+    internal static IHost CreateHost(string[] args)
+    {
         // appsettings.json lives next to the executable, not in the service's working directory
         var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
         {
@@ -40,6 +45,10 @@ internal static class Program
         });
 
         builder.Services.AddWindowsService(options => options.ServiceName = ServiceInstaller.ServiceName);
+        builder.Services.AddSingleton<IDisplayRuntime, SystemDisplayRuntime>();
+        builder.Services.AddSingleton<IPollTimerFactory, PeriodicPollTimerFactory>();
+        builder.Services.AddSingleton<DisplayStatusState>();
+        builder.Services.AddHostedService<DisplayStatusPipeServer>();
         builder.Services.AddHostedService<DisplayWorker>();
 
         // connection changes and startup failures go to the Windows Event Log (Application)
@@ -49,7 +58,6 @@ internal static class Program
             builder.Logging.AddFilter(nameof(FluxProDisplay), LogLevel.Debug);
         }
 
-        builder.Build().Run();
-        return Environment.ExitCode;
+        return builder.Build();
     }
 }
