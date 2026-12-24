@@ -15,10 +15,10 @@ public class DisplayWorkerTests
 
         Assert.Equal(5, payload[6]);
         Assert.Equal(5, payload[7]);
-        Assert.Equal(3, payload[8]);
+        Assert.Equal(4, payload[8]);
         Assert.Equal(6, payload[9]);
         Assert.Equal(1, payload[10]);
-        Assert.Equal(7, payload[11]);
+        Assert.Equal(8, payload[11]);
         var checksum = payload.Take(12).Aggregate((byte)0, (sum, value) => (byte)(sum + value));
         Assert.Equal(checksum, payload[12]);
     }

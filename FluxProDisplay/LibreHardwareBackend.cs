@@ -36,6 +36,9 @@ internal sealed class LibreHardwareBackend : IHardwareBackend
             _ => HardwareKind.Other
         };
 
+        public string Name => hardware.Name;
+        public string Identifier => hardware.Identifier.ToString();
+
         public IReadOnlyList<ISensorNode> Sensors =>
             hardware.Sensors.Select(sensor => (ISensorNode)new SensorNode(sensor)).ToArray();
 

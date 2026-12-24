@@ -18,6 +18,8 @@ internal enum SensorKind
 internal interface IHardwareNode
 {
     HardwareKind Kind { get; }
+    string Name { get; }
+    string Identifier { get; }
     IReadOnlyList<ISensorNode> Sensors { get; }
     void Update();
 }
@@ -38,16 +40,20 @@ internal interface IHardwareBackend : IDisposable
 internal sealed class HardwareMonitor : ITemperatureMonitor
 {
     private readonly IHardwareBackend _backend;
+    private readonly INvidiaTemperatureRefiner _nvidiaTemperatureRefiner;
     private IHardwareNode? _cpuHardware;
     private ISensorNode? _cpuSensor;
     private IHardwareNode? _gpuHardware;
     private ISensorNode? _gpuSensor;
 
-    public HardwareMonitor() : this(new LibreHardwareBackend()) { }
+    public HardwareMonitor() : this(new LibreHardwareBackend(), new NvidiaThermal()) { }
 
-    internal HardwareMonitor(IHardwareBackend backend)
+    internal HardwareMonitor(IHardwareBackend backend) : this(backend, new NvidiaThermal()) { }
+
+    internal HardwareMonitor(IHardwareBackend backend, INvidiaTemperatureRefiner nvidiaTemperatureRefiner)
     {
         _backend = backend;
+        _nvidiaTemperatureRefiner = nvidiaTemperatureRefiner;
         _backend.Open();
     }
 
@@ -72,7 +78,18 @@ internal sealed class HardwareMonitor : ITemperatureMonitor
         if (_gpuSensor == null) return null;
 
         _gpuHardware!.Update();
-        return _gpuSensor.Value;
+        var temperature = _gpuSensor.Value;
+        if (temperature == null ||
+            _gpuHardware.Kind != HardwareKind.GpuNvidia ||
+            !_gpuSensor.Name.Equals("GPU Core", StringComparison.OrdinalIgnoreCase))
+        {
+            return temperature;
+        }
+
+        return _nvidiaTemperatureRefiner.Refine(
+            _gpuHardware.Name,
+            _gpuHardware.Identifier,
+            temperature.Value);
     }
 
     private void ResolveCpuSensor()

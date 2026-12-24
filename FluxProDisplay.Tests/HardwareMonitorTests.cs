@@ -114,6 +114,22 @@ public class HardwareMonitorTests
         Assert.Null(monitor.GetGpuTemperature());
     }
 
+    [Fact]
+    public void RefinesNvidiaCoreTemperatureWithHardwareIdentity()
+    {
+        var gpu = new FakeHardware(HardwareKind.GpuNvidia, new FakeSensor(SensorKind.Temperature, "GPU Core", 83))
+        {
+            Name = "NVIDIA GeForce RTX 4090",
+            Identifier = "/gpu-nvidia/0"
+        };
+        var refiner = new FakeNvidiaTemperatureRefiner(83.4f);
+        using var monitor = new HardwareMonitor(new FakeBackend(gpu), refiner);
+
+        Assert.Equal(83.4f, monitor.GetGpuTemperature());
+        Assert.Equal("NVIDIA GeForce RTX 4090", refiner.HardwareName);
+        Assert.Equal("/gpu-nvidia/0", refiner.HardwareIdentifier);
+    }
+
     private sealed class FakeBackend(params FakeHardware[] hardware) : IHardwareBackend
     {
         public bool Opened { get; private set; }
@@ -135,9 +151,24 @@ public class HardwareMonitorTests
     private sealed class FakeHardware(HardwareKind kind, params FakeSensor[] sensors) : IHardwareNode
     {
         public HardwareKind Kind => kind;
+        public string Name { get; set; } = kind.ToString();
+        public string Identifier { get; set; } = string.Empty;
         public IReadOnlyList<ISensorNode> Sensors => sensors;
         public int Updates { get; private set; }
         public void Update() => Updates++;
+    }
+
+    private sealed class FakeNvidiaTemperatureRefiner(float temperature) : INvidiaTemperatureRefiner
+    {
+        public string? HardwareName { get; private set; }
+        public string? HardwareIdentifier { get; private set; }
+
+        public float Refine(string hardwareName, string hardwareIdentifier, float lhmTemperature)
+        {
+            HardwareName = hardwareName;
+            HardwareIdentifier = hardwareIdentifier;
+            return temperature;
+        }
     }
 
     private sealed class FakeSensor(SensorKind kind, string name, float? value) : ISensorNode
