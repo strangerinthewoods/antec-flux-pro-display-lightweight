@@ -179,7 +179,7 @@ public class DisplayWorker(
                     try
                     {
                         FillPayload(_payload, cpuTemp, gpuTemp);
-                        await _device.WriteAsync(_payload);
+                        _device.Write(_payload);
                         ReportConnection(true);
                     }
                     catch
