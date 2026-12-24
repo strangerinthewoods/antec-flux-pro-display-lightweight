@@ -43,6 +43,13 @@ jobs:
       - name: Build and analyze
         shell: powershell
         run: |
-          & "$env:USERPROFILE\.sonar\cache\scanner\dotnet-sonarscanner" begin /k:"strangerinthewoods_antec-flux-pro-display-lightweight" /o:"strangerinthewoods" /d:sonar.token="${{ steps.auth.outputs.sonar-token }}"
+          # Exclude OS, filesystem, registry, hardware-library, and WinForms adapters; their policies and workflows are tested independently.
+          & "$env:USERPROFILE\.sonar\cache\scanner\dotnet-sonarscanner" begin /k:"strangerinthewoods_antec-flux-pro-display-lightweight" /o:"strangerinthewoods" /d:sonar.token="${{ steps.auth.outputs.sonar-token }}" /d:sonar.cs.opencover.reportsPaths="TestResults/**/coverage.opencover.xml" /d:sonar.tests="FluxProDisplay.Tests" /d:sonar.coverage.exclusions="**/PawnIoDriverInstaller.cs,**/WindowsServiceInstallPlatform.cs,**/SystemDisplayRuntime.cs,**/LibreHardwareBackend.cs,**/UpdateVisitor.cs,**/NvApiThermalReader.cs,**/ServiceInstaller.cs,**/InstallLocation.cs,**/PreflightChecks.cs,**/FluxProDisplayTray/Program.cs,**/FluxProDisplayTray/TrayApplicationContext.cs"
           dotnet build
+          $testResults = Join-Path $env:GITHUB_WORKSPACE "TestResults"
+          New-Item -ItemType Directory -Force -Path $testResults | Out-Null
+          dotnet test FluxProDisplay.Tests/FluxProDisplay.Tests.csproj --no-build --collect:"XPlat Code Coverage;Format=opencover" --results-directory $testResults
+          if (-not (Get-ChildItem -Path $testResults -Filter coverage.opencover.xml -Recurse)) {
+            throw "Coverlet did not generate the OpenCover report required by SonarQube."
+          }
           & "$env:USERPROFILE\.sonar\cache\scanner\dotnet-sonarscanner" end /d:sonar.token="${{ steps.auth.outputs.sonar-token }}"
