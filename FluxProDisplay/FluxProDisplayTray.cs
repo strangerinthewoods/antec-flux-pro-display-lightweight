@@ -12,6 +12,8 @@ public partial class FluxProDisplayTray : Form
     private ToolStripLabel? _cpuTempDebugLabel;
     private ToolStripLabel? _gpuTempDebugLabel;
     private ToolStripMenuItem? _startupToggleMenuItem;
+    private readonly List<ToolStripMenuItem> _gpuMenuItems = [];
+    private readonly UserSettings _userSettings;
     private const string ElevatedTaskName = "FluxProDisplayElevatedTask";
     
     // app settings
@@ -42,13 +44,18 @@ public partial class FluxProDisplayTray : Form
         InitializeComponent();
         
         _monitor = new HardwareMonitor();
-        
+
+        // restore the GPU the user picked last time (falls back to the first one with a sensor)
+        _userSettings = UserSettings.Load();
+        _monitor.SelectGpu(_userSettings.SelectedGpuId);
+
         // initialize variables from config file for easier changing
         _debug = configuration.AppInfo.Debug;
         _pollingInterval = configuration.AppSettings.PollingInterval;
         _vendorId = configuration.AppSettings.VendorIdInt;
         _productId = configuration.AppSettings.ProductIdInt;
         
+        MigrateStartupTaskSettings();
         SetUpTrayIcon();
 
         _ = WriteToDisplay().ContinueWith(
@@ -80,6 +87,8 @@ public partial class FluxProDisplayTray : Form
         _connectionStatusLabel.ForeColor = Color.Crimson;
         _connectionStatusLabel.Enabled = true;
         _contextMenuStrip.Items.Add(_connectionStatusLabel);
+
+        AddGpuMenuItems();
 
         // menu items
         _startupToggleMenuItem = new ToolStripMenuItem();
@@ -119,6 +128,59 @@ public partial class FluxProDisplayTray : Form
         _contextMenuStrip.Items.Add(_gpuTempDebugLabel);
     }
 
+    /// <summary>
+    /// adds a "GPU" section listing every detected GPU
+    /// </summary>
+    private void AddGpuMenuItems()
+    {
+        var gpus = _monitor.GetGpus();
+        if (gpus.Count == 0) return;
+
+        _contextMenuStrip.Items.Add(new ToolStripSeparator());
+
+        var gpuHeaderLabel = new ToolStripLabel("GPU");
+        gpuHeaderLabel.ForeColor = Color.Gray;
+        gpuHeaderLabel.Enabled = false;
+        _contextMenuStrip.Items.Add(gpuHeaderLabel);
+
+        foreach (var gpu in gpus)
+        {
+            var item = new ToolStripMenuItem(gpu.HasTemperatureSensor ? gpu.Name : gpu.Name + " (no temp sensor)")
+            {
+                Tag = gpu.Id,
+                Enabled = gpu.HasTemperatureSensor
+            };
+            item.Click += GpuMenuItemClicked;
+            _gpuMenuItems.Add(item);
+            _contextMenuStrip.Items.Add(item);
+        }
+
+        UpdateGpuMenuItemChecks();
+
+        // the sensor may only resolve after startup (e.g. driver still loading), so refresh on open
+        _contextMenuStrip.Opening += (_, _) => UpdateGpuMenuItemChecks();
+    }
+
+    private void GpuMenuItemClicked(object? sender, EventArgs e)
+    {
+        if (sender is not ToolStripMenuItem { Tag: string gpuId }) return;
+
+        _monitor.SelectGpu(gpuId);
+        _userSettings.SelectedGpuId = gpuId;
+        _userSettings.Save();
+
+        UpdateGpuMenuItemChecks();
+    }
+
+    private void UpdateGpuMenuItemChecks()
+    {
+        var selectedId = _monitor.SelectedGpuId;
+        foreach (var item in _gpuMenuItems)
+        {
+            item.Checked = (string?)item.Tag == selectedId;
+        }
+    }
+
     private void StartupToggleMenuItemClicked(object? sender, EventArgs e)
     {
         var exePath = Application.ExecutablePath;
@@ -141,12 +203,51 @@ public partial class FluxProDisplayTray : Form
 
                 newStartupTask.Triggers.Add(new LogonTrigger());
                 newStartupTask.Actions.Add(new ExecAction(exePath, null, Path.GetDirectoryName(exePath)));
+                ApplyLongRunningTaskSettings(newStartupTask.Settings);
 
                 taskService.RootFolder.RegisterTaskDefinition(ElevatedTaskName, newStartupTask);
             }
         }
 
         UpdateStartupMenuItemText();
+    }
+    
+    // make exec time limit indefinite, as it could have been ending once every 72 hours... oops
+    private static void ApplyLongRunningTaskSettings(TaskSettings settings)
+    {
+        settings.ExecutionTimeLimit = TimeSpan.Zero;
+        settings.DisallowStartIfOnBatteries = false;
+        settings.StopIfGoingOnBatteries = false;
+    }
+
+    /// <summary>
+    /// TODO remove this method as it will no longer be necessary in the future
+    /// this is only to migrate the previous task services from an old setup.
+    /// </summary>
+    private static void MigrateStartupTaskSettings()
+    {
+        try
+        {
+            using var taskService = new TaskService();
+            var task = taskService.FindTask(ElevatedTaskName);
+            if (task == null) return;
+
+            var settings = task.Definition.Settings;
+            if (settings.ExecutionTimeLimit == TimeSpan.Zero &&
+                !settings.DisallowStartIfOnBatteries &&
+                !settings.StopIfGoingOnBatteries)
+            {
+                return;
+            }
+
+            ApplyLongRunningTaskSettings(settings);
+            task.RegisterChanges();
+        }
+        catch (Exception ex)
+        {
+            // not worth refusing to start over
+            Logger.LogError(ex);
+        }
     }
 
     private void UpdateStartupMenuItemText()
@@ -278,12 +379,12 @@ public partial class FluxProDisplayTray : Form
         var wholeNumCpuTemp = (int)roundedCpuTemp;
         var tensPlaceCpuTemp = wholeNumCpuTemp / 10;
         var onesPlaceCpuTemp = wholeNumCpuTemp % 10;
-        var tenthsPlaceCpuTemp = (int)((roundedCpuTemp - wholeNumCpuTemp) * 10);
+        var tenthsPlaceCpuTemp = (int)Math.Round((roundedCpuTemp - wholeNumCpuTemp) * 10);
 
         var wholeNumGpuTemp = (int)roundedGpuTemp;
         var tensPlaceGpuTemp = wholeNumGpuTemp / 10;
         var onesPlaceGpuTemp = wholeNumGpuTemp % 10;
-        var tenthsPlaceGpuTemp = (int)((roundedGpuTemp - wholeNumGpuTemp) * 10);
+        var tenthsPlaceGpuTemp = (int)Math.Round((roundedGpuTemp - wholeNumGpuTemp) * 10);
 
         payload[6] = (byte)tensPlaceCpuTemp;
         payload[7] = (byte)onesPlaceCpuTemp;
