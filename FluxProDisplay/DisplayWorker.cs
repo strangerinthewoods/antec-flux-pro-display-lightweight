@@ -179,7 +179,11 @@ public class DisplayWorker(
                     try
                     {
                         FillPayload(_payload, cpuTemp, gpuTemp);
+                        // HidLibrary 3.3.40's WriteAsync implementation uses delegates unsupported by .NET 10.
+                        // The synchronous call is retained for .NET 10 compatibility.
+#pragma warning disable S6966
                         _device.Write(_payload);
+#pragma warning restore S6966
                         ReportConnection(true);
                     }
                     catch
