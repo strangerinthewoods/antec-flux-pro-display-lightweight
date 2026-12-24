@@ -18,6 +18,7 @@ internal static partial class ServiceInstaller
     private const string LegacyStartupTaskName = "FluxProDisplayElevatedTask";
 
     private static readonly TimeSpan ServiceTimeout = TimeSpan.FromSeconds(30);
+    private static readonly uint[] ConsoleProcessList = new uint[2];
 
     public static int RunInteractive(Action action)
     {
@@ -182,7 +183,7 @@ internal static partial class ServiceInstaller
     {
         try
         {
-            return GetConsoleProcessList(new uint[2], 2) == 1;
+            return GetConsoleProcessList(ConsoleProcessList, 2) == 1;
         }
         catch
         {
@@ -191,6 +192,6 @@ internal static partial class ServiceInstaller
     }
 
     [LibraryImport("kernel32.dll", SetLastError = true)]
-    private static partial uint GetConsoleProcessList([MarshalAs(UnmanagedType.LPArray)] uint[] processList,
+    private static partial uint GetConsoleProcessList([In, Out, MarshalAs(UnmanagedType.LPArray)] uint[] processList,
         uint processCount);
 }

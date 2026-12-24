@@ -10,6 +10,12 @@ public static class PreflightChecks
     // minimum version needed for pawnIO so it runs fine.
     private const string PawnIoLatestVersion = "2.1.0.0";
     private const string PawnIoUninstallKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO";
+    private static readonly RegistryView[] PawnIoRegistryViews = [RegistryView.Default, RegistryView.Registry64];
+    private static readonly SecurityIdentifier[] PawnIoTrustedSids =
+    [
+        new(WellKnownSidType.BuiltinAdministratorsSid, null),
+        new(WellKnownSidType.LocalSystemSid, null)
+    ];
 
     /// <summary>
     /// check if IUnity is running on the user's system.
@@ -37,7 +43,7 @@ public static class PreflightChecks
     /// </summary>
     private static Version? GetPawnIoVersion()
     {
-        foreach (var view in new[] { RegistryView.Default, RegistryView.Registry64 })
+        foreach (var view in PawnIoRegistryViews)
         {
             using var baseKey = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view);
             using var key = baseKey.OpenSubKey(PawnIoUninstallKey);
@@ -58,10 +64,10 @@ public static class PreflightChecks
         var directory = new DirectoryInfo(Path.Combine(Path.GetTempPath(), "FluxProDisplay-" + Guid.NewGuid().ToString("N")));
         var security = new DirectorySecurity();
         security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
-        foreach (var sid in new[] { WellKnownSidType.BuiltinAdministratorsSid, WellKnownSidType.LocalSystemSid })
+        foreach (var sid in PawnIoTrustedSids)
         {
             security.AddAccessRule(new FileSystemAccessRule(
-                new SecurityIdentifier(sid, null),
+                sid,
                 FileSystemRights.FullControl,
                 InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
                 PropagationFlags.None,
