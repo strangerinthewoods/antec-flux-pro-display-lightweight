@@ -43,6 +43,7 @@ jobs:
       - name: Build and analyze
         shell: powershell
         run: |
-          & "$env:USERPROFILE\.sonar\cache\scanner\dotnet-sonarscanner" begin /k:"strangerinthewoods_antec-flux-pro-display-lightweight" /o:"strangerinthewoods" /d:sonar.token="${{ steps.auth.outputs.sonar-token }}"
+          & "$env:USERPROFILE\.sonar\cache\scanner\dotnet-sonarscanner" begin /k:"strangerinthewoods_antec-flux-pro-display-lightweight" /o:"strangerinthewoods" /d:sonar.token="${{ steps.auth.outputs.sonar-token }}" /d:sonar.cs.opencover.reportsPaths="${env:GITHUB_WORKSPACE}\TestResults\coverage.opencover.xml" /d:sonar.coverage.exclusions="**/ServiceInstaller.cs,**/PreflightChecks.cs,**/HardwareMonitor.cs,**/Program.cs,**/UpdateVisitor.cs,**/DisplayWorker.cs,**/InstallLocation.cs"
           dotnet build
+          dotnet test FluxProDisplay.sln --no-build /p:CollectCoverage=true /p:CoverletOutputFormat=opencover /p:CoverletOutput="${env:GITHUB_WORKSPACE}\TestResults\coverage.opencover.xml"
           & "$env:USERPROFILE\.sonar\cache\scanner\dotnet-sonarscanner" end /d:sonar.token="${{ steps.auth.outputs.sonar-token }}"

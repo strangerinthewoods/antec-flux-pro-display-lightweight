@@ -2,6 +2,8 @@
 Microsoft Visual Studio Solution File, Format Version 12.00
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FluxProDisplay", "FluxProDisplay\FluxProDisplay.csproj", "{1A690788-88E3-48EE-A87D-53D88C7471CB}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FluxProDisplay.Tests", "FluxProDisplay.Tests\FluxProDisplay.Tests.csproj", "{8F2B7C8D-3FC7-4DC1-9A73-7E15C4BE20C5}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -12,5 +14,9 @@ Global
 		{1A690788-88E3-48EE-A87D-53D88C7471CB}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{1A690788-88E3-48EE-A87D-53D88C7471CB}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{1A690788-88E3-48EE-A87D-53D88C7471CB}.Release|Any CPU.Build.0 = Release|Any CPU
+		{8F2B7C8D-3FC7-4DC1-9A73-7E15C4BE20C5}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{8F2B7C8D-3FC7-4DC1-9A73-7E15C4BE20C5}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{8F2B7C8D-3FC7-4DC1-9A73-7E15C4BE20C5}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{8F2B7C8D-3FC7-4DC1-9A73-7E15C4BE20C5}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 EndGlobal

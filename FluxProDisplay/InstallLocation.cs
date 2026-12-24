@@ -162,6 +162,16 @@ internal static partial class InstallLocation
         return expanded;
     }
 
+    internal static FileSystemRights GetEffectiveAllowedMask(
+        FileSystemRights allowedMask,
+        FileSystemRights requestedRights,
+        FileSystemRights deniedMask)
+    {
+        allowedMask &= requestedRights;
+        if (allowedMask == 0) return 0;
+        return allowedMask & ~deniedMask;
+    }
+
     private static string AccountName(SecurityIdentifier sid)
     {
         try

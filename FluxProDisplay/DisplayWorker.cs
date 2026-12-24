@@ -27,7 +27,7 @@ public class DisplayWorker(
 
         try
         {
-            var rootConfig = LoadConfig(out var configProblem);
+            var rootConfig = LoadConfig(configuration, out var configProblem);
             if (rootConfig == null)
             {
                 Fail(configProblem!);
@@ -88,7 +88,7 @@ public class DisplayWorker(
     /// reads appsettings.json. Returns null and the reason when the update loop cannot run with it.
     /// These problems need a person to fix, so they stop the service cleanly instead of failing over and over.
     /// </summary>
-    private RootConfig? LoadConfig(out string? problem)
+    internal static RootConfig? LoadConfig(IConfiguration configuration, out string? problem)
     {
         const string invalidValue = "appsettings.json has an invalid value. ";
         problem = null;
@@ -231,7 +231,7 @@ public class DisplayWorker(
     /// fills the temperature digits and checksum into a pre-allocated payload buffer.
     /// the constant report header (bytes 0-5) is written once at buffer creation.
     /// </summary>
-    private static void FillPayload(byte[] payload, float? cpuTemperature, float? gpuTemperature)
+    internal static void FillPayload(byte[] payload, float? cpuTemperature, float? gpuTemperature)
     {
         var roundedCpuTemp = Math.Round(cpuTemperature ?? 0, 1);
         var roundedGpuTemp = Math.Round(gpuTemperature ?? 0, 1);
